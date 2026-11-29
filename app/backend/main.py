@@ -419,6 +419,7 @@ class Handler(SimpleHTTPRequestHandler):
                     payload.get("brand", ""),
                     payload.get("category", ""),
                     payload.get("allergens") or [],
+                    spec=payload.get("spec") or "",
                 )
             except Exception as exc:  # 不让单个请求拖垮服务
                 print(f"[analyze] 错误: {exc!r}", file=sys.stderr, flush=True)
@@ -509,7 +510,7 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json({"error": f"原文抓取失败：{exc}"}, 500)
 
         if path == "/api/analyze-barcode":
-            # 扫码 → 联网搜配料表 → AI 解读（或推断）。payload: {code,name,brand,category,spec}
+            # 扫码 → 联网搜配料表 → 核对配料原文后解读。payload: {code,name,brand,category,spec}
             try:
                 res = barcode_mod.analyze_barcode(payload)
             except Exception as exc:

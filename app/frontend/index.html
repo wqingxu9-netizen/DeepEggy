@@ -217,6 +217,15 @@
 </div>
 
 <!-- ============ 微信扫码页 → 按商品名查配料表 ============ -->
+<div class="sheet" id="labelReview" hidden role="dialog" aria-modal="true" aria-labelledby="labelReviewTitle">
+  <div class="sheet-card">
+    <div class="sheet-h"><h3 id="labelReviewTitle">核对包装文字</h3><button class="x" type="button" data-close aria-label="关闭">×</button></div>
+    <label for="reviewText" id="reviewHint"></label>
+    <textarea class="in" id="reviewText" rows="6" placeholder="输入或粘贴包装上的配料表"></textarea>
+    <button class="btn primary wide" id="confirmLabel" type="button">确认文字并解读</button>
+  </div>
+</div>
+
 <div class="sheet" id="wechatSheet" hidden role="dialog" aria-modal="true" aria-label="用微信扫码页查配料表">
   <div class="sheet-card">
     <div class="sheet-h"><h3>用微信扫码页查配料表</h3><button class="x" type="button" data-close aria-label="关闭">×</button></div>

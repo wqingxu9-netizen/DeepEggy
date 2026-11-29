@@ -332,9 +332,9 @@
         .then(function (r) { return r.json(); })
         .then(function (d) {
           if (d && d.found && d.product) {
-            analyzeByText(d.product.ingredients, {
+            reviewLabel(d.product.ingredients, {
               name: d.product.name, brand: d.product.brand, category: d.product.tag
-            }, 'index');
+            }, 'index', '配料来自本地补充商品库，请对照实物包装核对。');
           } else {
             toast('商品数据读取失败');
           }
@@ -607,14 +607,14 @@
         if (local) { toast('条码 ' + code + ' 已匹配'); openResult(local, via); return; }
       }
       // OpenFoodFacts 商品：有配料表直接 AI 解读（带上它的品类，让 AI 按品类给指标）
-      if (prod.ingredients && prod.ingredients.length >= 4) {
-        toast('找到商品：' + (prod.name || code) + '，AI 正在解读配料表…');
-        analyzeByText(prod.ingredients, {
-          name: prod.name || '',
-          brand: prod.brand || '',
-          category: prod.categories || '',
-          barcode: code            // 扫到的码带到结果卡上，别显示「未采集」
-        }, via);
+      if (prod.ingredients && prod.ingredients.trim()) {
+        var isOff = d.source === 'openfoodfacts' || d.source === 'openfoodfacts-live';
+        var sourceName = isOff ? 'Open Food Facts（ODbL）' : '商品条码库';
+        var matched = d.matched_code || code;
+        var meta = { name: prod.name || '', brand: prod.brand || '',
+          category: prod.category || prod.categories || '', spec: prod.spec || '', barcode: code };
+        if (isOff && /^\d{8,14}$/.test(matched)) meta.offCode = matched;
+        reviewLabel(prod.ingredients, meta, via, '配料来自' + sourceName + '，请对照当前包装修改。');
         return;
       }
       // 联网查到商品身份（编码中心备案 / OFF 在线）但没有配料表 → 联网搜配料表再解读
@@ -631,6 +631,19 @@
     startLabelFlow(null);
   }
 
+  function reviewLabel(text, meta, via, hint) {
+    var sheet = $('#labelReview');
+    var input = $('#reviewText');
+    input.value = text || '';
+    $('#reviewHint').textContent = hint;
+    $('#confirmLabel').onclick = function () {
+      if (!input.value.trim()) { input.focus(); toast('请先填写包装上的配料表'); return; }
+      closeSheet(sheet);
+      analyzeByText(input.value.trim(), meta, via);
+    };
+    openSheet(sheet);
+  }
+
   // 扫码联网解读：商品身份已确认（名称/品牌/规格），后端搜配料表 → AI 解读；失败回退拍配料表
   function analyzeBarcodeWeb(prod, code, via) {
     showBusy('已找到 ' + (prod.name || code) + '，AI 正在联网查配料表…');
@@ -638,6 +651,7 @@
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
+        review: true,
         code: code || '',
         name: prod.name || '',
         brand: prod.brand || '',
@@ -646,8 +660,13 @@
       })
     }, 180000).then(function (r) { return r.json(); })
       .then(function (d) {
-        if (d && d.verdict && d.ingredients) { openResult(d, via || 'barcode'); }
-        else { toast('联网没找到可靠配料表：' + ((d && d.error) || '换个方式，请拍配料表')); startLabelFlow(null); }
+        var meta = { name: prod.name, brand: prod.brand, category: prod.category || prod.categories, spec: prod.spec || '', barcode: code };
+        if (d && d.candidate) {
+          meta.webSource = d.url;
+          reviewLabel(d.candidate, meta, via, '网页候选配料来自 ' + d.url + '，请核对商品口味和实物包装。');
+        } else {
+          reviewLabel('', meta, via, '未取得可核对的配料原文，请填写包装上的配料表。');
+        }
       })
       .catch(function () {
         if (busyCanceled) return;   // 用户自己点了「返回」，别再说"网络问题"
@@ -672,6 +691,7 @@
         name: meta.name || '',
         brand: meta.brand || '',
         category: meta.category || '',
+        spec: meta.spec || '',
         allergens: read(LS_ALLERGY, [])
       })
     }, 180000).then(function (r) { return r.json(); })
@@ -682,6 +702,13 @@
           // 溯源要吃包装全文（生产商 / SC / 标准号都在配料段之外）。
           // 后端只回传了「配料：…」那一段，这里补回原始 OCR 全文。
           if (text) { d.ocrText = text; }
+          if (meta.offCode) {
+            d.dataSource = {mode: 'openfoodfacts', code: meta.offCode};
+            d.ingNote = '初始配料来自 Open Food Facts（ODbL），解读使用你确认的文字。';
+          } else if (meta.webSource) {
+            d.ingNote = '初始配料来自 ' + meta.webSource + '，解读使用你确认的文字。';
+            d.dataSource = {mode: 'web', url: meta.webSource};
+          }
           openResult(d, via || 'label');
         } else { toast('AI 解读失败：' + ((d && d.error) || '未知错误')); }
       })
@@ -832,13 +859,9 @@
           return r.json();
         }).then(function (d) {
           if (d && d.text) {
-            // OCR 原文不展示给用户；后端会先截取配料区，再匹配本地配料库。
-            return analyzeByText(d.text, meta, 'label');
-          } else if (d && d.ocr_off) {
-            var why = (d && d.error) ? String(d.error).replace(/^OCR 不可用：/, '') : '';
-            toast(why ? ('识别暂时不可用：' + why.slice(0, 80)) : '识别服务暂时不可用，请稍后重试');
+            reviewLabel(d.text, meta, 'label', '请对照包装，修正照片里识别有误的文字。');
           } else {
-            toast('识别失败：' + ((d && d.error) || '未知错误'));
+            reviewLabel('', meta, 'label', '照片中的文字未能识别，请填写包装上的配料表。');
           }
         });
       }).catch(function () {
@@ -1010,13 +1033,17 @@
   }
 
   function ingNoteHtml(p, model) {
-    var note = p.ingNote || '顺序即含量顺序：排在前面的占比大，排在后面的通常不到 2%。';
+    var note = p.ingNote || '具体配比请以包装标示为准。';
     var extra = '';
     if (model) {
       extra = '　分组来自团队 143 条审校词条，词条没有的进「未归类」；子配料只在包装括号里写了才展开。';
       if (model.stats.unknown) { extra += '本品 ' + model.stats.unknown + ' 项未归类，未归类不代表不安全。'; }
     }
-    return '<div class="note">' + esc(note + extra) + '</div>';
+    var source = p.dataSource || {};
+    var link = source.mode === 'openfoodfacts' && /^\d{8,14}$/.test(source.code)
+      ? ' <a href="https://world.openfoodfacts.org/product/' + source.code + '" target="_blank" rel="noopener">查看商品原记录</a> · <a href="https://world.openfoodfacts.org/data" target="_blank" rel="noopener">数据许可</a>'
+      : '';
+    return '<div class="note">' + esc(note + extra) + link + '</div>';
   }
 
   function openFirstIng() {
@@ -1089,7 +1116,7 @@
           relHtml +
           '</div></div>';
       }).join('') +
-      '<div class="note">' + esc(p.ingNote || '顺序即含量顺序：排在前面的占比大，排在后面的通常不到 2%。') + '</div>';
+      ingNoteHtml(p);
 
     bindIngRows();
     openFirstIng();
@@ -1483,7 +1510,7 @@
         hideBusy();
         if (d && d.found && d.products && d.products.length) {
           var prod = d.products[0];
-          if (prod.ingredients && prod.ingredients.length >= 4) {
+          if (prod.ingredients && prod.ingredients.trim()) {
             toast('找到「' + (prod.name || name) + '」，正在解读…');
             return analyzeByText(prod.ingredients, {
               name: prod.name || name, brand: prod.brand || '', category: prod.categories || ''
