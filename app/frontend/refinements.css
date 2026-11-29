@@ -144,3 +144,12 @@ body { background: var(--color-paper); }
   .scanbtns .btn { flex: 1 1 auto; }
   .r-side, .r-main { padding: 18px; }
 }
+
+.dictionary-entry { margin-top: var(--space-sm); }
+#dictionaryList { max-height: min(42vh, 24rem); overflow-y: auto; }
+#dictionaryList details { border-top: 1px solid var(--color-rule); }
+#dictionaryList summary, #reviewPhoto summary { padding: 12px 2px; cursor: pointer; }
+#dictionaryList summary small { margin-inline-start: 12px; color: var(--color-muted); }
+#dictionaryList p { margin: 0 0 10px; line-height: 1.6; }
+#dictionaryCount { margin-block: 8px; }
+#reviewImage { display: block; width: 100%; max-height: 32vh; object-fit: contain; background: var(--color-paper); }

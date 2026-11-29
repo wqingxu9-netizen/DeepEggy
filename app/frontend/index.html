@@ -68,6 +68,7 @@
             </span>
           </button>
         </div>
+        <button type="button" id="openDictionary" class="btn flat dictionary-entry">查配料词典</button>
       </div>
 
       <div class="home-side">
@@ -217,9 +218,20 @@
 </div>
 
 <!-- ============ 微信扫码页 → 按商品名查配料表 ============ -->
+<div class="sheet" id="dictionarySheet" hidden role="dialog" aria-modal="true" aria-labelledby="dictionaryTitle">
+  <div class="sheet-card">
+    <div class="sheet-h"><h3 id="dictionaryTitle">配料词典</h3><button class="x" type="button" data-close aria-label="关闭">×</button></div>
+    <label for="dictionaryQuery">按名称或别名查找</label>
+    <input class="in" id="dictionaryQuery" type="search" placeholder="例如：小苏打、果胶、CMC" autocomplete="off">
+    <p class="sheet-p small" id="dictionaryCount" role="status"></p>
+    <div id="dictionaryList"></div>
+  </div>
+</div>
+
 <div class="sheet" id="labelReview" hidden role="dialog" aria-modal="true" aria-labelledby="labelReviewTitle">
   <div class="sheet-card">
     <div class="sheet-h"><h3 id="labelReviewTitle">核对包装文字</h3><button class="x" type="button" data-close aria-label="关闭">×</button></div>
+    <details id="reviewPhoto" hidden><summary>对照包装照片</summary><img id="reviewImage" alt="本次上传的配料表照片"></details>
     <label for="reviewText" id="reviewHint"></label>
     <textarea class="in" id="reviewText" rows="6" placeholder="输入或粘贴包装上的配料表"></textarea>
     <button class="btn primary wide" id="confirmLabel" type="button">确认文字并解读</button>

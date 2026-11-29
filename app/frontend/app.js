@@ -631,9 +631,14 @@
     startLabelFlow(null);
   }
 
-  function reviewLabel(text, meta, via, hint) {
+  function reviewLabel(text, meta, via, hint, photo) {
     var sheet = $('#labelReview');
     var input = $('#reviewText');
+    var image = $('#reviewImage');
+    $('#reviewPhoto').hidden = !photo;
+    $('#reviewPhoto').open = Boolean(photo);
+    if (photo) image.src = 'data:image/jpeg;base64,' + photo;
+    else image.removeAttribute('src');
     input.value = text || '';
     $('#reviewHint').textContent = hint;
     $('#confirmLabel').onclick = function () {
@@ -859,9 +864,9 @@
           return r.json();
         }).then(function (d) {
           if (d && d.text) {
-            reviewLabel(d.text, meta, 'label', '请对照包装，修正照片里识别有误的文字。');
+            reviewLabel(d.text, meta, 'label', '请对照包装，修正照片里识别有误的文字。', b64);
           } else {
-            reviewLabel('', meta, 'label', '照片中的文字未能识别，请填写包装上的配料表。');
+            reviewLabel('', meta, 'label', '照片中的文字未能识别，请填写包装上的配料表。', b64);
           }
         });
       }).catch(function () {
@@ -1844,7 +1849,34 @@
   }
 
   /* ---------------- 绑定 ---------------- */
+  function renderDictionary() {
+    var query = $('#dictionaryQuery').value.normalize('NFKC').trim().toLowerCase();
+    var glossary = window.INGREDIENT_GLOSSARY;
+    var entries = glossary.entries.filter(function (entry) {
+      return [entry.name].concat(entry.aliases).some(function (name) {
+        return name.normalize('NFKC').toLowerCase().includes(query);
+      });
+    });
+    var exact = query && glossary.lookup(query);
+    if (exact && entries.includes(exact)) entries = [exact].concat(entries.filter(function (entry) { return entry !== exact; }));
+    $('#dictionaryCount').textContent = entries.length ? '共 ' + entries.length + ' 个词条' : '词典暂未收录，可换用包装上的其他名称。';
+    $('#dictionaryList').innerHTML = entries.map(function (entry) {
+      return '<details><summary><strong>' + esc(entry.name) + '</strong><small>' + esc(entry.role) +
+        '</small></summary><p>' + esc(entry.what) + '</p>' +
+        (entry.aliases.length ? '<p>别名 · ' + esc(entry.aliases.join('、')) + '</p>' : '') +
+        (entry.uses ? '<p>常见用途 · ' + esc(entry.uses) + '</p>' : '') + '</details>';
+    }).join('');
+    $('#dictionaryList').scrollTop = 0;
+  }
+
   function bind() {
+    $('#openDictionary').addEventListener('click', function () {
+      $('#dictionaryQuery').value = '';
+      renderDictionary();
+      openSheet($('#dictionarySheet'));
+      $('#dictionaryQuery').focus();
+    });
+    $('#dictionaryQuery').addEventListener('input', renderDictionary);
     var backBtn = $('#btnBack');
     if (backBtn) backBtn.addEventListener('click', goBack);
     $('#btnBarcode').addEventListener('click', function () {
