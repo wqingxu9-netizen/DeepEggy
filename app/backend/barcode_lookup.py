@@ -220,40 +220,12 @@ def search_web(query: str, count: int = 6):
     return results[:count]
 
 
-def _extract_ingredients_from_pages(results: list):
-    """从搜索结果页面正文里直接抠「配料：...」段落（免费、无需 key）"""
-    import re as _re
-    from app.backend import trace_search as ts
-    pat = _re.compile(r"配料[表]?[:：]\s*([^。\n]{10,300})")
-    seen = 0
-    for r in results:
-        url = (r.get("url") or "").strip()
-        if not url.startswith("http"):
-            continue
-        seen += 1
-        if seen > 5:
-            break
-        try:
-            real = ts.resolve_redirect(url) if "baidu.com/link" in url else url
-            status, html, final = ts.http_get(real, timeout=8)
-            if status != 200 or not html:
-                continue
-            text = ts.html_to_text(html)
-            # 正文里找「配料：」段落
-            m = pat.search(text)
-            if m and len(m.group(1).strip()) >= 8:
-                return {"text": m.group(1).strip()[:300], "url": final or real}
-        except Exception:
-            continue
-    return None
-
-
 # ---------- 扫码 → 联网配料表 → AI 解读（编排） ----------
 
 _EXTRACT_PROMPT = """你是数据核对员。给你一个商品（名称/品牌/规格）和几段网页摘要，判断其中是否包含**这同一款商品**的中文配料表。
 
 输出严格的 JSON：
-{"found": true/false, "text": "配料名按原文顺序、用顿号连接（不含'配料：'前缀）", "url": "来源网址", "note": "found=false 时写原因"}
+{"found": true/false, "text": "逐字摘录完整连续配料段，保留原有标点（不含'配料：'前缀）", "url": "来源网址", "note": "found=false 时写原因"}
 
 规则：
 1. 只认明确写成「配料：」「配料表：」开头的内容，其他一律不算。
@@ -279,11 +251,22 @@ def _extract_ingredients_web(name: str, brand: str, snippets: list):
         return None
     if not data.get("found") or not str(data.get("text") or "").strip():
         return None
-    return {"text": str(data["text"]).strip()[:300], "url": str(data.get("url") or "")}
+    # 只接收同一条来源中可逐字定位的配料段。
+    url = str(data.get("url") or "").strip()
+    excerpt = str(data["text"]).strip()
+    if not re.match(r"^https?://[^/\s]+", url) or not excerpt:
+        return None
+    for item in snippets[:5]:
+        if item["url"] == url and re.search(
+            r"配料(?:表)?\s*[:：]\s*" + re.escape(excerpt) + r"(?=[。\n]|$)",
+            item["snippet"],
+        ):
+            return {"text": excerpt, "url": url}
+    return None
 
 
 def analyze_barcode(payload: dict) -> dict:
-    """扫码后的联网解读编排：搜配料表 → 提取 → AI 解读；失败则 AI 推断。"""
+    """扫码后的联网解读编排：搜配料表 → 提取 → AI 解读；缺失时请用户核对包装。"""
     from app.backend import analyze as analyze_mod
     code = str(payload.get("code") or "").strip()
     name = str(payload.get("name") or "").strip()
@@ -296,24 +279,17 @@ def analyze_barcode(payload: dict) -> dict:
         snippets = search_web(" ".join(x for x in (brand, name) if x) + " 配料")
     ext = _extract_ingredients_web(name, brand, snippets) if snippets else None
     if not ext:
-        # AI 摘要提取失败时，直接抓搜索结果页面正文找「配料：」段落
-        ext = _extract_ingredients_from_pages(snippets) if snippets else None
+        return {"needsLabel": True}
+    if payload.get("review") is True:
+        return {"candidate": ext["text"], "url": ext["url"]}
 
-    if ext:
-        # 复用主解读链路：把联网拿到的配料表当作干净文本喂进去
-        res = analyze_mod.analyze("配料表：" + ext["text"], name=name,
-                                  brand=brand or "条码识别", category=category, spec=spec)
-        host = urllib.parse.urlparse(ext["url"]).netloc if ext.get("url") else ""
-        note = "配料表来自联网检索" + (f"（{host}）" if host else "")
-        res["ingNote"] = note + "，可能与实物包装不同，请以实物为准。"
-        res["dataSource"] = {"mode": "web", "url": ext.get("url", "")}
-    else:
-        # 联网没拿到可靠配料表：AI 按品牌+品类推断，并明确标注
-        res = analyze_mod.analyze("", name=name, brand=brand or "条码识别",
-                                  category=category, spec=spec, inferred=True)
-        res["ingNote"] = ("未能联网找到该商品的准确配料表，以下为 AI 按品牌与品类"
-                          "典型配方的推断，仅供参考，请以实物包装配料表为准。")
-        res["dataSource"] = {"mode": "inferred", "url": ""}
+    # 复用主解读链路：把联网拿到的配料表当作干净文本喂进去
+    res = analyze_mod.analyze("配料表：" + ext["text"], name=name,
+                              brand=brand or "条码识别", category=category, spec=spec)
+    host = urllib.parse.urlparse(ext["url"]).netloc if ext.get("url") else ""
+    note = "配料表来自联网检索" + (f"（{host}）" if host else "")
+    res["ingNote"] = note + "，可能与实物包装不同，请以实物为准。"
+    res["dataSource"] = {"mode": "web", "url": ext.get("url", "")}
     if code:
         res["barcode"] = code
     return res
